@@ -18,11 +18,15 @@ def test_bookkeeper_phone_call_end_to_end(monkeypatch):
         assert "बहीखाता या समूह प्रमुख के लिए 1" in x and 'input="dtmf"' in x
         x = _post(c, "/api/twilio/turn", CallSid=call, Digits="1")                 # bookkeeper
         assert "पाँच अंकों का पिन" in x and "दुर्गा" not in x
-        for d in "1234":
-            x = _post(c, "/api/twilio/turn", CallSid=call, Digits=d)
-            assert "<Say" not in x                                                  # silent while keying
-        x = _post(c, "/api/twilio/turn", CallSid=call, Digits="5")
-        assert "दुर्गा महिला समूह" in x and 'language="hi-IN"' in x
+        assert 'input="dtmf" numDigits="5"' in x                                    # whole PIN in one Gather
+        x = _post(c, "/api/twilio/turn", CallSid=call, Digits="135")                # real-call failure: lost keys
+        assert "पूरा पिन" in x and 'numDigits="5"' in x and "दुर्गा" not in x
+        x = _post(c, "/api/twilio/turn", CallSid=call)                             # timeout, nothing pressed
+        assert "पाँच अंकों का पिन" in x
+        x = _post(c, "/api/twilio/turn", CallSid=call, Digits="12399")              # wrong PIN
+        assert "पिन सही नहीं" in x and 'numDigits="5"' in x
+        x = _post(c, "/api/twilio/turn", CallSid=call, Digits="12345")
+        assert "दुर्गा महिला समूह" in x and 'language="hi-IN"' in x and 'input="dtmf speech"' in x
         x = _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="बैठक शुरू करो, सुनीता आज नहीं आई", Confidence="0.9")
         assert "अनुपस्थित: सुनीता" in x
         _post(c, "/api/twilio/turn", CallSid=call, Digits="1")
@@ -46,8 +50,8 @@ def test_member_phone_call_and_goodbye(monkeypatch):
         _post(c, "/api/twilio/voice", CallSid=call, From="+919800000000")
         x = _post(c, "/api/twilio/turn", CallSid=call, Digits="2")
         assert "पिन" in x
-        for d in "1005":
-            x = _post(c, "/api/twilio/turn", CallSid=call, Digits=d)
+        assert 'numDigits="4"' in x
+        x = _post(c, "/api/twilio/turn", CallSid=call, Digits="1005")
         assert "लक्ष्मी" in x
         x = _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="मेरी बचत कितनी है", Confidence="0.9")
         assert "बचत" in x and "₹" not in x                                          # spoken words, not symbols

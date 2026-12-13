@@ -45,6 +45,28 @@ def _gather(text: str, speech: bool = True) -> str:
             f'method="POST" actionOnEmptyResult="true"{extra}>{_say(text)}</Gather>')
 
 
+def _gather_pin(text: str, digits: int) -> str:
+    """While a PIN is expected, Twilio collects all its digits in ONE request: keys pressed during a
+    webhook round trip are otherwise lost (seen on a real call: only 1, 3, 5 of 12345 arrived).
+    DTMF only, so no speech-recognition charge either; # submits early."""
+    return (f'<Gather input="dtmf" numDigits="{digits}" finishOnKey="#" timeout="10" action="/api/twilio/turn" '
+            f'method="POST" actionOnEmptyResult="true">{_say(text)}</Gather>')
+
+
+def _pin_len(session: dict) -> int:
+    return 4 if session.get("mode") == "member" else 5
+
+
+def _respond(r) -> Response:
+    """Next TwiML for an engine turn: hang up, collect a PIN, or listen for one key / one sentence."""
+    if r.state == "ENDED":
+        return _twiml(_say(r.speech) + "<Hangup/>")
+    sess = r.session or {}
+    if sess.get("awaiting") == "pin":
+        return _twiml(_gather_pin(r.speech, _pin_len(sess)))
+    return _twiml(_gather(r.speech))
+
+
 async def _form(request: Request) -> dict:
     raw = (await request.body()).decode("utf-8", "replace")
     return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
@@ -86,10 +108,23 @@ def register(app, conv, store, ensure_group) -> None:
             store.put(st)
             m.update(stage="call", session_id=st["session_id"])
             save(m)
-            return _twiml(_gather(conv.greeting(st).speech))
+            return _respond(conv.greeting(st))
 
         sid = m["session_id"]
         try:
+            st = conv.load(sid)
+            if st.get("awaiting") == "pin":
+                need = _pin_len(st)
+                # A fresh PIN attempt always starts from an empty buffer.
+                st["keypad_buffer"] = ""
+                store.put(st)
+                if len(digits) != need or not digits.isdigit():
+                    prompt = conv.greeting(st).speech if not digits else "यह पिन सही नहीं है। कृपया पूरा पिन फिर से डालिए।"
+                    return _twiml(_gather_pin(prompt, need))
+                r = None
+                for d in digits:
+                    r = conv.handle_keypad(sid, d)
+                return _respond(r)
             if digits:
                 r = conv.handle_keypad(sid, digits[:1])
             elif said:
@@ -101,6 +136,4 @@ def register(app, conv, store, ensure_group) -> None:
         except Exception:                            # never drop the caller on an engine error
             log.exception("phone turn failed")
             return _twiml(_gather("माफ़ कीजिए, फिर से बोलिए।"))
-        if r.state == "ENDED":
-            return _twiml(_say(r.speech) + "<Hangup/>")
-        return _twiml(_gather(r.speech))
+        return _respond(r)

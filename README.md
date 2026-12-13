@@ -8,7 +8,28 @@ attendance, savings, loan repayments, loan requests, corrections, cash reconcili
 A member calls in, enters her PIN, and hears her own balance in her own language. Built for the
 Scaler × Wispr Flow *India Runs on Voice* competition.
 
-**Live:** https://vbjwiej8ec.execute-api.ap-south-1.amazonaws.com · **Demo:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · **Deployment notes:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+**Call it:** **+1 (346) 742-3851** (real phone line) · **Live dashboard for phone calls:** https://vbjwiej8ec.execute-api.ap-south-1.amazonaws.com/dashboard?sandbox=sbx-phonecalls
+
+**Web phone:** https://vbjwiej8ec.execute-api.ap-south-1.amazonaws.com · **Demo:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · **Deployment notes:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+
+## Call the real phone line
+
+Dial **+1 (346) 742-3851** (from India this is an international call). It is a US number on a Twilio trial
+account: a short Twilio notice may play first, and the trial may accept calls only from verified caller numbers. Keep the dashboard open while you talk:
+https://vbjwiej8ec.execute-api.ap-south-1.amazonaws.com/dashboard?sandbox=sbx-phonecalls (refreshes every 6 s).
+
+1. **Press 1** for the bookkeeper / SHG lead, then key the PIN **1 2 3 4 5** (all five digits; `#` sends early).
+   BolBahi names the group only after the PIN.
+2. Speak in Hindi, e.g. **"Baithak shuru karo, Sunita aaj nahi aayi"** → it reads back "5 में से 4…" → **press 1**.
+3. **"Rekha ne sau rupaye bachat jama kiye"** → press 1 · **"Lakshmi ne hazaar rupaye kisht di"** → interest/principal
+   split read back → press 1 · **"Nakad ginti"** → say the counted cash · **"Baithak band karo"** → press 1.
+4. Or **press 2** for a member, PIN **1 0 0 5** (Lakshmi): **"Meri bachat kitni hai"**, **"Aur mera karz?"**, press 4 for
+   the last entries, **"Dhanyavaad"** to hang up.
+
+Every entry is read back and written to DynamoDB only after **keypad 1**; a spoken "yes" never writes money.
+How it works: Twilio recognises Hindi speech and keypad digits and posts each turn to `/api/twilio/voice` and
+`/api/twilio/turn` on our API Gateway; the same engine replies and Twilio speaks it with Amazon Polly *Kajal*
+([`backend/app/telephony.py`](backend/app/telephony.py)). Phone calls are Hindi for now; the web phone has all 11 languages.
 
 ## What makes it different
 
@@ -47,7 +68,8 @@ All runtime services run on AWS in **ap-south-1 (Mumbai)**. Details and diagrams
 |---|---|
 | Frontend | React + TypeScript + Vite + Tailwind, Noto fonts for all 10 scripts (self-hosted); served by the API container behind API Gateway (S3 + CloudFront path ready once the account is verified for CloudFront) |
 | Voice transport | HTTPS per-utterance upload via API Gateway HTTP API → VPC link → internal ALB → ECS Fargate (WebSocket streaming with live captions when served via CloudFront or locally) |
-| Speech recognition | Amazon Transcribe Streaming, constrained language identification (≤ 5 candidates) |
+| Speech recognition | Amazon Transcribe Streaming, fixed to the language chosen before the call, custom vocabulary per language |
+| Phone line | Twilio US number → voice webhooks → API Gateway → same engine (Hindi speech + keypad), replies spoken with Polly *Kajal* |
 | Understanding | Deterministic multilingual lexicon parser; guarded LLM fallback: Amazon Bedrock (Claude Haiku 4.5) when available, else self-hosted Qwen2.5-3B (llama.cpp sidecar) reading Amazon Translate's English |
 | Speech output | Amazon Polly *Kajal* (hi-IN, en-IN) + self-hosted Meta MMS-TTS sidecar for the other 9 languages |
 | Data | DynamoDB single table, KMS customer-managed key, PITR, idempotency keys |
@@ -58,12 +80,13 @@ All runtime services run on AWS in **ap-south-1 (Mumbai)**. Details and diagrams
 ## Repository
 
 ```
-backend/            FastAPI app, financial engine, language packs, NLU, voice adapters, 193 tests
+backend/            FastAPI app, financial engine, language packs, NLU, voice adapters, 235 tests
   app/lang/packs/   11 language packs (JSON)
   app/engine/       ledger.py: deterministic, language-neutral accounting + audit chain
   app/nlu/          intent.py (lexicon), bedrock.py + local_llm.py (guarded fallbacks)
   app/voice/        asr.py (Transcribe streaming), tts.py (Polly + Indic TTS)
   app/conversation.py  durable state machine (read-back → confirm → commit)
+  app/telephony.py  real phone calls (Twilio voice webhooks → same engine)
 tts-service/        self-hosted Indic TTS (MMS-TTS, 9 languages) container
 frontend/           phone-call simulator, federation dashboard, capability page
 infra/              CDK: BolBahiBuild (ECR, builders) + BolBahiApp (everything else)
@@ -95,7 +118,7 @@ python ../scripts/capability_report.py ../tmp/spoken_deployed.json
 
 ## Fictional demo data
 
-*Durga Mahila Samooh, Sitapur*: 5 members (Rekha, Geeta, Sunita, Meena, Lakshmi), PINs 1001–1005, opening cash
+*Durga Mahila Samooh, Sitapur*: bookkeeper PIN 12345; 5 members (Rekha, Geeta, Sunita, Meena, Lakshmi), PINs 1001–1005, opening cash
 ₹15,000, two running loans (Sunita, Lakshmi). All names, PINs and balances are invented.
 
 ## Limitations

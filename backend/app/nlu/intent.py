@@ -95,7 +95,7 @@ def _contains(text: str, tokens: list[str], phrase: str) -> bool:
 
 
 FUZZY_KEYS = ("saving", "repayment", "loan", "loan_request", "cash_count", "balance", "start_meeting",
-              "close_meeting", "summary", "attendance", "absent")
+              "close_meeting", "summary", "absent")   # never "attendance": स्थिति (status) ≈ उपस्थिति
 
 
 def find_keywords(text: str, tokens: list[str]) -> dict[str, list[str]]:

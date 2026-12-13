@@ -23,7 +23,7 @@ log = logging.getLogger("bolbahi.telephony")
 PHONE_GROUP = "sbx-phonecalls"
 LANG = "hi-IN"
 VOICE = "Polly.Kajal-Neural"
-HINTS = ("रेखा, गीता, सुनीता, मीना, लक्ष्मी, बचत, जमा, किस्त, कर्ज़, बैठक शुरू करो, बैठक बंद करो, नकद गिनती, "
+HINTS = ("रेखा, गीता, सुनीता, मीना, लक्ष्मी, बचत, जमा, किस्त, किस्त दी, किश्त, हज़ार रुपये किस्त दी, कर्ज़, बैठक शुरू करो, बैठक बंद करो, नकद गिनती, "
          "सब आए हैं, सब आ गए हैं, सब लोग आ गए हैं, नहीं आई, सौ, पचास, हज़ार, धन्यवाद, मदद")
 ROLE_PROMPT = "नमस्ते! बोलबही में आपका स्वागत है। बहीखाता या समूह प्रमुख के लिए 1 दबाइए। समूह की सदस्य के लिए 2 दबाइए।"
 NO_INPUT = "मैं सुन रही हूँ। कृपया बोलिए, या कीपैड दबाइए।"
@@ -128,6 +128,8 @@ def register(app, conv, store, ensure_group) -> None:
             if digits:
                 r = conv.handle_keypad(sid, digits[:1])
             elif said:
+                if "स्थिति" in said and "समूह" not in said:     # phone ASR hears "किस्त दी" as "स्थिति"
+                    said = said.replace("स्थिति", "किस्त")
                 conf = f.get("Confidence")
                 r = conv.handle_text(sid, said, {"locale": LANG, "confidence": float(conf) if conf else None,
                                                  "channel": "phone"})

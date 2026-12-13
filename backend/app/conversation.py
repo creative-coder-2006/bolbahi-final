@@ -472,6 +472,11 @@ class Conversation:
                                 trail + ["VALIDATING", "COMMITTED"], [{"type": "meeting", **_mtg(m)}], it)
         if it.intent == "ATTENDANCE":
             m = self._require_meeting(led)
+            if m.get("attendance") == "CONFIRMED" and not it.matched.get("absent") and st.get("awaiting") != "attendance":
+                # Attendance is done; only an explicit "X didn't come" may correct it (still read back + keypad 1).
+                st["state"] = "NEEDS_CLARIFICATION"
+                return self._result(st, [Reply("ask_repeat_short"), self._context_help(st, led)],
+                                    trail + ["NEEDS_CLARIFICATION"], [], it)
             if it.absent or it.matched.get("all_present"):
                 return self._propose_attendance(st, led, m, it.absent, trail, it, [])
             st["awaiting"] = "attendance"

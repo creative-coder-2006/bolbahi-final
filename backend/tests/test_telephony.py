@@ -94,3 +94,37 @@ def test_everyone_came_phrasings_from_a_real_call():
     c.handle_text(st["session_id"], "बैठक शुरू करो")
     r = c.handle_text(st["session_id"], "सब आ गए, बस सुनीता नहीं आई")
     assert "5 में से 4" in r.display and "सुनीता" in r.display
+
+
+def test_instalment_mishearings_and_confirmed_attendance_from_a_real_call():
+    """Real call: 'लक्ष्मी ने हज़ार किस्त दी' was heard as 'हजारों की स्थिति' / 'लक्ष्मी मेनन की स्थिति' and
+    re-opened attendance (proposing Lakshmi absent). Now: never re-opened; 'स्थिति' on the phone = किस्त."""
+    from fastapi.testclient import TestClient as TC
+    from app import main
+    from app.engine.ledger import Ledger
+    from app.telephony import PHONE_GROUP
+    with TC(main.app) as c:
+        call = "CA" + "4" * 32
+        c.post(f"/api/demo/reset?group_id={PHONE_GROUP}")                         # fresh meeting
+        _post(c, "/api/twilio/voice", CallSid=call)
+        _post(c, "/api/twilio/turn", CallSid=call, Digits="1")
+        _post(c, "/api/twilio/turn", CallSid=call, Digits="12345")
+        _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="बैठक शुरू करो!", Confidence="0.88")
+        _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="हां हां, सब लोग तो आ गए हैं।", Confidence="0.88")
+        _post(c, "/api/twilio/turn", CallSid=call, Digits="1")
+        x = _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="लक्ष्मी मेनन की स्थिति।", Confidence="0.8")
+        assert "अनुपस्थित" not in x                                                 # attendance NOT re-opened
+        x = _post(c, "/api/twilio/turn", CallSid=call, SpeechResult="लक्ष्मी ने हजार रुपए की स्थिति", Confidence="0.8")
+        assert "लक्ष्मी" in x and "ब्याज" in x                                       # read as a repayment
+        _post(c, "/api/twilio/turn", CallSid=call, Digits="1")
+        reps = [t for t in Ledger(main.STORE, PHONE_GROUP).txns() if t["type"] == "REPAYMENT"]
+        assert reps and reps[-1]["amount_paise"] == 100000
+        assert Ledger(main.STORE, PHONE_GROUP).current_meeting()["absent"] == []
+
+
+def test_kisht_spelling_is_a_repayment():
+    from app.nlu.intent import parse
+    from app.lang.names import MemberRef, NameResolver
+    from app.seed import MEMBERS
+    res = NameResolver([MemberRef(m[0], {"hi-IN": m[1], "en-IN": m[2]}, []) for m in MEMBERS])
+    assert parse("लक्ष्मी ने हजार रुपए किश्त दी", "hi-IN", res, None).intent == "RECORD_REPAYMENT"

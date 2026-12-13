@@ -69,6 +69,19 @@ def _purposes() -> list[tuple[str, str]]:
     return out
 
 
+# "Everyone came", said freely ("सब लोग आ गए हैं", "sab log aa gaye", "सभी हाज़िर हैं"). "कब" is how phone speech
+# recognition often hears "सब"; this rule only runs while BolBahi is asking who is absent, and the result is
+# always read back ("5 of 5 present") and confirmed on keypad 1.
+_ALL_WORDS = {"सब", "सभी", "सारे", "सबलोग", "सबके", "कब", "sab", "sabhi", "saare", "sare", "everyone", "everybody", "all"}
+_CAME_WORDS = ("आ", "आए", "आये", "आई", "आयी", "आईं", "हाज़िर", "हाजिर", "मौजूद", "उपस्थित",
+               "aa", "aaye", "aaya", "aayi", "aagaye", "haazir", "hazir", "present", "came", "here")
+
+
+def _says_everyone_came(tokens: list[str]) -> bool:
+    return bool(_ALL_WORDS & set(tokens)) and any(t in _CAME_WORDS or t.startswith(("आ", "हाज़िर", "हाजिर", "मौजूद"))
+                                                  for t in tokens) and "नहीं" not in tokens and "nahi" not in tokens
+
+
 def _contains(text: str, tokens: list[str], phrase: str) -> bool:
     if not phrase:
         return False
@@ -188,11 +201,16 @@ def parse(text: str, locale: str, resolver: NameResolver, context: str | None = 
     # Answer to "who is absent today?": names only, or "everyone is present".
     if context == "attendance" and amount is None and not ({"saving", "repayment", "loan_request", "start_meeting",
                                                             "close_meeting", "cash_count"} & kw.keys()):
+        # A named absentee always wins over "everyone came" ("सब आ गए, बस सुनीता नहीं आई").
+        if name_hits and ("absent" in kw or "नहीं" in toks or "nahi" in toks or "all_present" not in kw):
+            it.absent = [h[0].member_id for h in name_hits]
+            return done("ATTENDANCE")
         if "all_present" in kw:
             it.absent = []
             return done("ATTENDANCE")
-        if name_hits:
-            it.absent = [h[0].member_id for h in name_hits]
+        if _says_everyone_came(toks):
+            it.absent = []
+            it.matched["all_present"] = ["everyone came"]
             return done("ATTENDANCE")
 
     # --- commands
@@ -200,7 +218,7 @@ def parse(text: str, locale: str, resolver: NameResolver, context: str | None = 
         it.absent = [h[0].member_id for h in name_hits] if "absent" in kw else []
         return done("START_MEETING")
     if "all_present" in kw:
-        it.absent = []
+        it.absent = [h[0].member_id for h in name_hits] if (name_hits and ("absent" in kw or "नहीं" in toks)) else []
         return done("ATTENDANCE")
     if "close_meeting" in kw:
         return done("CLOSE_MEETING")

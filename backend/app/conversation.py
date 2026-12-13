@@ -342,6 +342,8 @@ class Conversation:
                     provider=provider)
         if it.intent == "RECORD_SAVING" and not it.entries and it.member_id and it.amount_paise:
             it.entries = [{"member_id": it.member_id, "amount_paise": it.amount_paise}]
+        if it.intent == "ATTENDANCE" and not it.absent and not it.requires_clarification:
+            it.matched = {**it.matched, "all_present": ["model: nobody absent"]}   # still read back + keypad 1
         return it
 
     def _engine_error(self, st, led, e: EngineError, intent, trail):

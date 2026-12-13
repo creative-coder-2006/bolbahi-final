@@ -69,3 +69,28 @@ def test_role_menu_repeats_on_bad_key(monkeypatch):
         assert "1 दबाइए" in x
         x = _post(c, "/api/twilio/turn", CallSid="CAunknown", Digits="1")          # unknown call -> menu
         assert "1 दबाइए" in x
+
+
+def test_everyone_came_phrasings_from_a_real_call():
+    """Real call: 'सब लोग आ गए हैं।' was not understood, then Twilio heard 'कब आए हैं?'. Both must work."""
+    from app.conversation import Conversation
+    from app.seed import seed
+    from app.store.base import MemoryStore
+    for said in ["सब लोग आ गए हैं।", "कब आए हैं?", "सब आ गए", "सभी हाज़िर हैं", "sab log aa gaye", "everyone came"]:
+        s = MemoryStore(); seed(s); c = Conversation(s)
+        st, _ = c.create("meeting", "hi-IN")
+        for k in "12345":
+            c.handle_keypad(st["session_id"], k)
+        c.handle_text(st["session_id"], "बैठक शुरू करो")
+        r = c.handle_text(st["session_id"], said)
+        assert r.state == "AWAITING_CONFIRMATION" and "5 में से 5" in r.display, (said, r.display)
+        r = c.handle_keypad(st["session_id"], "1")
+        assert r.state == "COMMITTED", said
+    # names still win: an absentee is never swallowed by the "everyone" rule
+    s = MemoryStore(); seed(s); c = Conversation(s)
+    st, _ = c.create("meeting", "hi-IN")
+    for k in "12345":
+        c.handle_keypad(st["session_id"], k)
+    c.handle_text(st["session_id"], "बैठक शुरू करो")
+    r = c.handle_text(st["session_id"], "सब आ गए, बस सुनीता नहीं आई")
+    assert "5 में से 4" in r.display and "सुनीता" in r.display
